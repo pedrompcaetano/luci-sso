@@ -85,7 +85,7 @@ describe('system: local_login.sync — suspend and restore', () => {
 			let guest = by_username("guest");
 			assert.match(contains({ ".type": "saved_login", username: "guest", password: "$p$guest", read: [ "luci-base" ] }), guest);
 			assert.match("login", cursor().get_all("rpcd", "luci_sso_admin")[".type"], "the SSO role entry is untouched");
-			assert.match(2, length(filter(sections(), (s) => s[".type"] == "login")), "only the SSO role entry is still a login");
+			assert.match(1, length(filter(sections(), (s) => s[".type"] == "login")), "only the SSO role entry is still a login");
 		});
 	});
 
