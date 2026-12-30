@@ -1,0 +1,59 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: MIT
+//
+// Keep the rpcd local password login entries in step with password_login.
+//
+// password_login=always   restores any suspended local login entries
+// password_login=fallback probes the IdP's discovery document (uncached,
+//                         with a short timeout): suspended while reachable,
+//                         restored while unreachable
+// SSO disabled/broken    restores them (never lock the router out)
+//
+// The init script runs this at boot and every 30 seconds. The login page's
+// ?action=password_login request runs the same logic in the CGI process, so
+// the state is fresh when the page loads. Exits 0; failures are logged.
+
+"use strict";
+
+import * as fs from "fs";
+import * as uci from "uci";
+import * as log from "log";
+import * as deps from "luci_sso.deps";
+import * as config from "luci_sso.config";
+import * as discovery from "luci_sso.discovery";
+import * as local_login from "luci_sso.local_login";
+
+const RUN_DIR = "/var/run/luci-sso";
+const DELTA_DIR = "/var/run/luci-sso/local-login-uci";
+
+function main() {
+	fs.mkdir(RUN_DIR, 0700);
+	fs.mkdir(DELTA_DIR, 0700);
+
+	let d = deps.create_probe(local_login.PROBE_TIMEOUT_MS);
+	d.uci = uci.cursor("/etc/config", DELTA_DIR);
+	d.log = deps.syslog_channel(log);
+
+	let cfg_res = config.load(d);
+	let cfg = cfg_res.ok ? cfg_res.data : null;
+	let allow = true;
+
+	if (cfg && cfg.password_login == local_login.POLICY_FALLBACK) {
+		let quiet = { ...d, log: () => null };
+		let reachable = discovery.discover(quiet, cfg.issuer_url, {
+			internal_issuer_url: cfg.internal_issuer_url,
+			no_cache: true
+		}).ok;
+		allow = !reachable;
+	}
+
+	let res = local_login.sync(d.uci, allow, d.log);
+	if (!res.ok)
+		d.log("error", "Failed to update local password login entries in /etc/config/rpcd");
+}
+
+try {
+	main();
+} catch (e) {
+	warn(`luci-sso local-login-sync: ${e}\n`);
+}

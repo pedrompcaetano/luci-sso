@@ -101,6 +101,79 @@ describe('router: enabled', () => {
 	});
 });
 
+describe('router: password_login', () => {
+	const FALLBACK_CONFIG = { ...MOCK_CONFIG, password_login: 'fallback' };
+	const ALWAYS_CONFIG = { ...MOCK_CONFIG, password_login: 'always' };
+	const RPCD = {
+		root: { ".type": "login", username: "root", password: "$p$root", read: [ "*" ], write: [ "*" ] },
+		luci_sso_admin: { ".type": "login", username: "sso:admin", read: [ "*" ], write: [ "*" ] }
+	};
+
+	it('fallback with a reachable IdP suspends local logins and answers false', () => {
+		with_context({
+			fs: { data: {} },
+			uci: { data: { rpcd: RPCD } },
+			http_client: { data: { "https://idp.com/.well-known/openid-configuration": { status: 200, body: MOCK_DISC_DOC } } },
+			clock: { data: { now: 1516239022 } }
+		}, (deps) => {
+			let res = router.handle(deps, FALLBACK_CONFIG, mock_request("/", { action: "password_login" }));
+			assert.match(truthy(), res.ok);
+			assert.match(200, res.data.status);
+			assert.match('{"password_login": false}', res.data.body);
+			assert.match("application/json", res.data.headers["Content-Type"]);
+			let sets = (deps.uci.__utest__ && deps.uci.__utest__.calls.set) || [];
+			assert.match(true, length(filter(sets, (c) => c[0] == "rpcd" && c[1] == "root" && c[2] == "saved_login")) == 1);
+		});
+	});
+
+	it('fallback with an unreachable IdP restores local logins and answers true', () => {
+		let saved = {
+			root: { ...RPCD.root, ".type": "saved_login" },
+			luci_sso_admin: RPCD.luci_sso_admin
+		};
+		with_context({
+			fs: { data: {} },
+			uci: { data: { rpcd: saved } },
+			http_client: { data: { "https://idp.com/.well-known/openid-configuration": { error: "TIMED_OUT" } } },
+			clock: { data: { now: 1516239022 } }
+		}, (deps) => {
+			let res = router.handle(deps, FALLBACK_CONFIG, mock_request("/", { action: "password_login" }));
+			assert.match(truthy(), res.ok);
+			assert.match('{"password_login": true}', res.data.body);
+			let sets = (deps.uci.__utest__ && deps.uci.__utest__.calls.set) || [];
+			assert.match(true, length(filter(sets, (c) => c[0] == "rpcd" && c[1] == "root" && c[2] == "login")) == 1);
+		});
+	});
+
+	it('always allows local logins without probing the IdP', () => {
+		with_context({
+			fs: { data: {} },
+			uci: { data: { rpcd: RPCD } },
+			clock: { data: { now: 1516239022 } }
+		}, (deps) => {
+			let res = router.handle(deps, ALWAYS_CONFIG, mock_request("/", { action: "password_login" }));
+			assert.match(truthy(), res.ok);
+			assert.match('{"password_login": true}', res.data.body);
+		});
+	});
+
+	it('with a null config (SSO disabled or invalid) allows and restores local logins', () => {
+		let saved = {
+			root: { ...RPCD.root, ".type": "saved_login" },
+			luci_sso_admin: RPCD.luci_sso_admin
+		};
+		with_context({
+			fs: { data: {} },
+			uci: { data: { rpcd: saved } },
+			clock: { data: { now: 1516239022 } }
+		}, (deps) => {
+			let res = router.handle(deps, null, mock_request("/", { action: "password_login" }));
+			assert.match(truthy(), res.ok);
+			assert.match('{"password_login": true}', res.data.body);
+		});
+	});
+});
+
 describe('router: callback', () => {
 	it('successful authentication and UBUS login', () => {
 		let ubus_create_called = false;

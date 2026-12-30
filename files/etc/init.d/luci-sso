@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# Keep the local password login policy in sync with IdP availability.
+
+START=95
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /bin/sh -c 'while :; do /usr/libexec/luci-sso/local-login-sync; sleep 30; done'
+	procd_set_param respawn
+	procd_close_instance
+}

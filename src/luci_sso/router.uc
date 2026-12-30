@@ -11,6 +11,7 @@ import * as encoding from 'luci_sso.encoding';
 import * as Result from 'luci_sso.result';
 import * as ratelimit from 'luci_sso.ratelimit';
 import * as rpcd_login from 'luci_sso.rpcd_login';
+import * as local_login from 'luci_sso.local_login';
 import { TOO_MANY_REQUESTS, SSO_DISABLED, NOT_FOUND, CSRF_CHECK_FAILED } from 'luci_sso.errors';
 
 /**
@@ -227,6 +228,50 @@ function handle_logout(deps, config, request) {
 }
 
 /**
+ * Whether the IdP is reachable for the password_login=fallback policy: a
+ * fresh, uncached discovery fetch within local_login.PROBE_TIMEOUT_MS. The
+ * discovery logs are suppressed: this probe runs on every login page load,
+ * and local_login.sync logs only when the state changes.
+ * @private
+ */
+function idp_reachable(deps, config) {
+	let timeout = local_login.PROBE_TIMEOUT_MS;
+	let probe_http = {
+		get: (url, opts) => deps.http.get(url, { ...(opts || {}), timeout: timeout }),
+		post: (url, opts) => deps.http.post(url, { ...(opts || {}), timeout: timeout })
+	};
+	let quiet_deps = { ...deps, http: probe_http, log: () => null };
+	let res = discovery.discover(quiet_deps, config.issuer_url, {
+		internal_issuer_url: config.internal_issuer_url,
+		no_cache: true
+	});
+	return res.ok;
+}
+
+/**
+ * Applies the password_login policy to the local rpcd login entries and
+ * returns whether password login is allowed. Called by the login page on
+ * every load; the periodic helper runs the same logic in the background.
+ * `config` is null when SSO is disabled or misconfigured: local login is
+ * allowed then, so a broken SSO configuration cannot lock the router.
+ * @private
+ */
+function handle_password_login(deps, config) {
+	let allow = local_login.allowed(config, false);
+	if (config && config.password_login == local_login.POLICY_FALLBACK)
+		allow = local_login.allowed(config, idp_reachable(deps, config));
+
+	let res = local_login.sync(deps.uci, allow, deps.log);
+	if (!res.ok) {
+		deps.log("error", "Failed to update local password login entries in /etc/config/rpcd");
+		allow = !allow;
+	}
+
+	return Result.ok(response(200, { "Content-Type": "application/json" },
+		sprintf('{"password_login": %s}', allow ? "true" : "false")));
+}
+
+/**
  * The request's path as the router dispatches on it: with a leading "/" and
  * without a trailing one.
  * @private
@@ -274,16 +319,25 @@ export function handle(deps, config, request) {
 	}
 
 	// Per-client rate limit before anything that writes handshake state or
-	// calls the IdP. GET / (the action=enabled probe returned above) starts a
-	// login and also spends the client's login budget. A request from a
-	// trusted reverse proxy skips both budgets: the proxy limits its clients,
-	// which luci-sso cannot tell apart. The global limits below still apply.
+	// calls the IdP. GET / starts a login and also spends the client's login
+	// budget; ?action=password_login only spends the per-minute budget.
+	// A request from a trusted reverse proxy skips both budgets: the proxy
+	// limits its clients, which luci-sso cannot tell apart. The global limits
+	// below still apply.
+	let query = request.query || {};
+	let is_login = (path == "/" && query.action != "password_login");
 	let key = ratelimit.client_key(request.client);
 	let rl = ratelimit.is_trusted_proxy(request.client, config ? config.trusted_ranges : null)
 		? ratelimit.exempt(deps, key)
-		: ratelimit.check(deps, key, path == "/");
+		: ratelimit.check(deps, key, is_login);
 	if (!rl.allowed) {
 		return Result.err(TOO_MANY_REQUESTS, { http_status: 429, retry_after: rl.retry_after });
+	}
+
+	// The password_login policy works with a null config too (SSO disabled or
+	// misconfigured allows local login; see entry.uc).
+	if (path == "/" && query.action == "password_login") {
+		return handle_password_login(deps, config);
 	}
 
 	// Logout works without a config (local logout only).

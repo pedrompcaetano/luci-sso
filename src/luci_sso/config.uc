@@ -87,6 +87,11 @@ export function load(deps) {
 		return Result.err(CONFIG_ERROR, "clock_tolerance must be between 0 and 3600 seconds");
 	}
 
+	// 1.2 Password login policy
+	let password_login = oidc_cfg.password_login || "always";
+	if (password_login != "always" && password_login != "fallback")
+		return Result.err(CONFIG_ERROR, "password_login must be 'always' or 'fallback'");
+
 	// 2. Load and Validate Roles
 	let roles = [];
 	cursor.foreach("luci-sso", "role", (s) => {
@@ -155,6 +160,7 @@ export function load(deps) {
 		// On unless explicitly turned off, so a config written before the
 		// option existed gets the safe behaviour.
 		require_email_verified: !(oidc_cfg.require_email_verified in [ "0", "no", "off", "false" ]),
+		password_login: password_login,
 		trusted_proxy: trusted_proxy,
 		trusted_ranges: trusted_ranges,
 		// The issuer the roles' sub rules were made for (sub_rules_apply).

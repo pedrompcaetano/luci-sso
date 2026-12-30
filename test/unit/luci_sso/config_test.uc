@@ -524,6 +524,11 @@ describe('config: load — success', () => {
 		let no_scope = load_sections({ default: { ...OIDC }, r1: { ...ROLE } });
 		assert.match(undefined, no_scope.data.scope);
 	});
+
+	it('password_login defaults to always and accepts fallback', () => {
+		assert.match('always', load_sections({ default: { ...OIDC }, r1: { ...ROLE } }).data.password_login);
+		assert.match('fallback', load_sections({ default: { ...OIDC, password_login: 'fallback' }, r1: { ...ROLE } }).data.password_login);
+	});
 });
 
 // ─── load — validation ─────────────────────────────────────────────────────────
@@ -603,6 +608,14 @@ describe('config: load — validation', () => {
 		assert.match(true, load_sections({ default: { ...OIDC, redirect_uri: 'HTTPS://app.com/callback' }, r1: { ...ROLE } }).ok);
 		assert.match(true, load_sections({ default: { ...OIDC, internal_issuer_url: 'HTTPS://internal.com' }, r1: { ...ROLE } }).ok);
 		assert.match(true, load_sections({ default: { ...OIDC, issuer_url: 'hTTpS://idp.com' }, r1: { ...ROLE } }).ok);
+	});
+
+	it('rejects an unknown password_login policy', () => {
+		for (let bad in [ 'never', 'sometimes', '0' ]) {
+			let res = load_sections({ default: { ...OIDC, password_login: bad }, r1: { ...ROLE } });
+			assert.match(contains({ ok: false, error: 'CONFIG_ERROR' }), res, bad);
+			assert.match(true, index(res.details, "password_login must be 'always' or 'fallback'") == 0, bad);
+		}
 	});
 
 	it('enforces clock_tolerance in [0, 3600] (N4/N5)', () => {

@@ -23,6 +23,7 @@ The connection to the IdP. A missing or invalid required option makes every requ
 | `trusted_proxy` | list (string) | Optional. Default: empty. The addresses of reverse proxies in front of `uhttpd`, as IPv4 or IPv6 addresses or CIDR ranges (`127.0.0.1`, `::1`, `2001:db8::/48`). A request from one of them skips the per-client rate limits; the proxy must limit its clients itself. See [notes](#oidc-section-notes). |
 | `sub_issuer` | string (URL) | Optional. The issuer the roles' `sub` rules were made for. `sub` rules count only while it is set and equal to `issuer_url`, character for character; otherwise every `sub` rule is ignored. The settings page sets it. See [notes](#oidc-section-notes). |
 | `clock_tolerance` | integer | Required. Allowed clock skew in seconds, applied to the ID Token's `exp`, `iat` and `nbf` checks and to the login handshake's expiry. Valid range: `0`–`3600`. See [notes](#oidc-section-notes). |
+| `password_login` | string | Optional. `always` (default) or `fallback`. With `fallback`, the local rpcd password login entries are suspended while the IdP answers discovery and restored while it is unreachable, so the root password works only as a fallback. SSO disabled or misconfigured always allows the local login. See [notes](#oidc-section-notes). |
 
 ### OIDC section notes
 
@@ -53,6 +54,11 @@ The connection to the IdP. A missing or invalid required option makes every requ
     - The settings page sets it on each save of the form: to `issuer_url` when the `sub` rules have no issuer yet or already have this one; never to a new `issuer_url` without the **Use these subject rules with the new provider** button. With no `sub` rule left, it removes it. See [Identity provider section](#identity-provider-section).
     - From the command line: `uci set luci-sso.default.sub_issuer="$(uci get luci-sso.default.issuer_url)"`. See [How to Configure Role-Based Access Control](../how-to/sysadmin/rbac.md#after-you-change-the-identity-provider).
 - **`clock_tolerance`** has no built-in code default: if it is absent, the service reports `CONFIG_ERROR`. The shipped UCI configuration sets it to `60`.
+- **`password_login`** chooses whether the local root password can log in to LuCI.
+    - `always` (the default when absent) leaves the password form and the local `rpcd` login entries untouched.
+    - `fallback` suspends every local `rpcd` login section (section names not starting with `luci_sso_`) while `https://<issuer>/.well-known/openid-configuration` answers, by changing its UCI section type from `login` to `saved_login`; `rpcd` ignores sections of any other type. The entries keep all their options (username, password hash, read/write lists) and are restored to type `login` when the IdP is unreachable, or when SSO is disabled or misconfigured. A suspended entry cannot log in, including through `/ubus` directly; an existing password session is not destroyed retroactively. The login page hides the local form when `?action=password_login` reports `false`.
+    - The probe uses a fresh uncached discovery request with a 3-second timeout. A periodic helper (`/etc/init.d/luci-sso` running `/usr/libexec/luci-sso/local-login-sync`) applies the same policy at boot and every 30 seconds; the login-page request applies it synchronously. The choice assumes the router can reach the IdP when the browser can too.
+    - Note: an attacker able to make the IdP unreachable (denial of service on the IdP or the network path) can make the local password login available again. Use a strong root password and keep LuCI off the WAN.
 
 ---
 
@@ -195,11 +201,12 @@ Edits `config oidc 'default'`. Two tabs; the **Provider** tab is in the order of
 | Provider | **Redirect URI** | `redirect_uri` | Required; must start with `https://`. When the option is unset, the field shows `https://<browser host>/cgi-bin/luci-sso/callback`, built from the host name in the browser's address bar without its port, and a **Save** writes it; when it is set, the saved value. Wide enough for the whole address. **Copy** copies the field's value, with the Clipboard API or, where it is missing, a selected text area; "Copied" confirms it. |
 | Provider | **Scopes** | `scope` | Optional. Placeholder: `openid profile email`, which is also what the login requests when the option is empty. Warns, without blocking, when a role has a `group` rule and the scopes (or the default) do not include `groups`. |
 | Provider | **Test Connection** | none | A **Test connection** button. Sends the form's Issuer URL, Internal Issuer URL, Client ID, Client Secret and Redirect URI, saved or not, to [`test_connection`](#connection-test), and lists each check's result as `[Pass]`, `[Fail]`, `[Warning]` or `[Skipped]`, with a summary line. Saves nothing; works while **Enable SSO** is off. Needs write access to the `luci-app-sso` group. |
-| Provider | **Enable SSO** | `enabled` | Checkbox; saved as `1` or `0`. While `0`, the login page shows no SSO button, the `?action=enabled` probe answers `{"enabled": false}`, and other requests to `/cgi-bin/luci-sso` get an error page (`SSO_DISABLED`). Password login is unaffected. |
+| Provider | **Enable SSO** | `enabled` | Checkbox; saved as `1` or `0`. While `0`, the login page shows no SSO button, the `?action=enabled` probe answers `{"enabled": false}`, and other requests to `/cgi-bin/luci-sso` get an error page (`SSO_DISABLED`). Password login depends only on **Password Login**. |
 | Advanced | **Require Verified Email** | `require_email_verified` | Checkbox; saved as `1` or `0`. Ticked when the option is unset, and then saved as `1`. While ticked, warns, without blocking, about the roles that have an `email` rule and neither a `group` nor a `sub` rule. |
 | Advanced | **Clock Tolerance** | `clock_tolerance` | Required integer, `0`–`3600`. Form default: `60`. |
 | Advanced | **Internal Issuer URL** | `internal_issuer_url` | Optional; must start with `https://`. Placeholder: `https://<browser host>:8443`. The form does not check that the value is an origin with no path; a path is rejected at login with `CONFIG_ERROR`. |
 | Advanced | **Trusted Proxy** | `trusted_proxy` | Optional list; one address or CIDR range per entry. Rejects anything else, such as a host name, a netmask or a port. Placeholder: `127.0.0.1`. |
+| Advanced | **Password Login** | `password_login` | Select: **Always** (default) or **Only while the identity provider is unreachable** (`fallback`). See [`password_login`](#oidc-section-notes). |
 
 The warnings are computed from the roles as the page holds them, and follow edits to **Issuer URL**, **Scopes**, **Require Verified Email** and the roles.
 

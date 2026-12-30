@@ -728,7 +728,7 @@ return view.extend({
 		};
 
 		o = s.taboption('provider', form.Flag, 'enabled', _('Enable SSO'),
-		        _('Shows the SSO button on the LuCI login page. Test the connection first. Password login keeps working either way.'));
+		        _('Shows the SSO button on the LuCI login page. Test the connection first. The Password Login policy decides whether the local password form remains available.'));
 		o.rmempty = false;
 
 		/* Advanced */
@@ -779,6 +779,12 @@ return view.extend({
 		o.optional = true;
 		o.rmempty = true;
 		o.placeholder = '127.0.0.1';
+
+		o = s.taboption('advanced', form.ListValue, 'password_login', _('Password Login'),
+		        _('Whether the local root password can log in to LuCI. "Only while the identity provider is unreachable" suspends the password form and rpcd login while the provider answers discovery, and restores them when it does not.'));
+		o.value('always', _('Always'));
+		o.value('fallback', _('Only while the identity provider is unreachable'));
+		o.default = 'always';
 
 		/* ------------------------------------------------------------------ */
 		/* Roles                                                                */

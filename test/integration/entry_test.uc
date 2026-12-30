@@ -75,6 +75,23 @@ describe('entry: run', () => {
 		assert.match(truthy(), index(wd.out(), "200") >= 0, "escape hatch responds 200");
 	});
 
+	it('serves ?action=password_login even when SSO is disabled or misconfigured, allowing local login', () => {
+		for (let cfg in [ DISABLED_UCI, { default: { ...ENABLED_UCI.default, clock_tolerance: "99999" }, r1: { ...ENABLED_UCI.r1 } } ]) {
+			let wd = web_deps({ PATH_INFO: "/", QUERY_STRING: "action=password_login" });
+			with_context({
+				fs: { data: {} },
+				uci: { data: { "luci-sso": cfg, rpcd: {
+					root: { ".type": "saved_login", username: "root", password: "$p$root" }
+				} } },
+				clock: { data: { now: NOW } }
+			}, (deps) => {
+				entry.run(deps, wd);
+			});
+			assert.match(truthy(), index(wd.out(), '{"password_login": true}') >= 0, "local login allowed");
+			assert.match(truthy(), index(wd.out(), "200") >= 0, "responds 200");
+		}
+	});
+
 	it('renders SSO_DISABLED (500) for a normal path when config is disabled', () => {
 		let wd = web_deps({ PATH_INFO: "/callback" });
 

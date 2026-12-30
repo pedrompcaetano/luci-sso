@@ -19,6 +19,9 @@
 		'Check that this device can reach it, then try again.';
 
 	var redirectTimer = null;
+	// False when the backend's password_login policy suspends local password
+	// logins (the IdP is reachable); the SSO button is then the only login.
+	var passwordAllowed = true;
 
 	function findPrimaryButton() {
 		// We look for the "Log in" button produced by LuCI.js (not the hidden static one)
@@ -154,6 +157,25 @@
 		}
 	}
 
+	// Hides the local password form when the backend says password login is
+	// suspended (password_login=fallback while the IdP answers). The backend
+	// enforces it on rpcd; this only keeps the page from offering a form that
+	// cannot log in.
+	function applyPasswordPolicy() {
+		if (passwordAllowed) return;
+		document.documentElement.setAttribute('data-luci-sso-password-login', 'disabled');
+		var fields = document.querySelectorAll('input[name="luci_username"], input[name="luci_password"]');
+		for (var i = 0; i < fields.length; i++) {
+			var row = fields[i].closest ? fields[i].closest('.cbi-value') : null;
+			if (row) row.style.display = 'none';
+			else fields[i].style.display = 'none';
+		}
+		var primary = findPrimaryButton();
+		if (primary) primary.style.display = 'none';
+		var sep = document.getElementById(SEP_ID);
+		if (sep) sep.style.display = 'none';
+	}
+
 	// Makes sure the page shows [Log in], "— or —", [Login with SSO], in that
 	// order, right after the primary button. LuCI can move the login form's
 	// nodes after the injection (the bootstrap view moves them into a modal),
@@ -199,13 +221,17 @@
 	function init() {
 		// Initial check
 		injectSsoButton();
+		applyPasswordPolicy();
 
 		// Heavy-duty observer to handle LuCI.js dynamic rendering
 		// Debounce: LuCI re-renders often, so coalesce bursts of mutations.
 		var debounceTimer;
 		var observer = new MutationObserver(function() {
 			clearTimeout(debounceTimer);
-			debounceTimer = setTimeout(injectSsoButton, 100);
+			debounceTimer = setTimeout(function() {
+				injectSsoButton();
+				applyPasswordPolicy();
+			}, 100);
 		});
 
 		observer.observe(document.body, {
@@ -220,24 +246,29 @@
 			if (injectSsoButton() || ++attempts > 30) {
 				clearInterval(interval);
 			}
+			applyPasswordPolicy();
 		}, 500);
 	}
 
-	if (document.readyState === 'loading') {
-		document.addEventListener('DOMContentLoaded', function() {
-			fetch('/cgi-bin/luci-sso?action=enabled')
-				.then(function(r) { return r.json(); })
-				.then(function(data) {
-					if (data && data.enabled) init();
-				})
-				.catch(function(e) { console.error("LuCI SSO: Failed to check enabled status", e); });
-		});
-	} else {
+	function start() {
 		fetch('/cgi-bin/luci-sso?action=enabled')
 			.then(function(r) { return r.json(); })
 			.then(function(data) {
-				if (data && data.enabled) init();
+				if (!data || !data.enabled) return;
+				return fetch('/cgi-bin/luci-sso?action=password_login')
+					.then(function(r) { return r.json(); })
+					.then(function(policy) {
+						if (policy && policy.password_login === false) passwordAllowed = false;
+					})
+					.catch(function(e) { console.error("LuCI SSO: Failed to check password login policy", e); })
+					.then(init);
 			})
 			.catch(function(e) { console.error("LuCI SSO: Failed to check enabled status", e); });
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', start);
+	} else {
+		start();
 	}
 })();

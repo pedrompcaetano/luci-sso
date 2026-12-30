@@ -63,6 +63,13 @@ export function run(deps, web_deps) {
 				emit(web_deps, router.handle(deps, null, req));
 				return;
 			}
+			// ?action=password_login must answer (and allow local login) whenever
+			// SSO is disabled or its configuration is invalid, so a broken SSO
+			// setup never locks out the password login.
+			if (req.path == "/" && req.query.action == "password_login") {
+				emit(web_deps, router.handle(deps, null, req));
+				return;
+			}
 			// The detail names the UCI option that is wrong. It never carries
 			// the option's value, so it is safe to log; the page stays generic.
 			if (res_c.details)

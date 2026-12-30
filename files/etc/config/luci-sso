@@ -12,6 +12,9 @@ config oidc 'default'
 	# A role matches by email only if the IdP marks the address as verified
 	# (email_verified). Unset means on; '0' also matches unverified addresses.
 	option require_email_verified '1'
+	# Local password login: 'always' (default) or 'fallback' (only while the
+	# identity provider is unreachable; suspended while it answers discovery).
+	# option password_login 'always'
 	# Only behind a reverse proxy: its address. Requests from it skip the
 	# per-client rate limits, so the proxy must limit clients itself.
 	# list trusted_proxy '127.0.0.1'

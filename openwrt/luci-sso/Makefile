@@ -95,8 +95,11 @@ define Package/$(PKG_NAME)/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/luci-sso-cleanup $(1)/usr/sbin/luci-sso-cleanup
 	$(INSTALL_BIN) ./files/usr/sbin/luci-sso-repatch $(1)/usr/sbin/luci-sso-repatch
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/etc/init.d/luci-sso $(1)/etc/init.d/luci-sso
 	$(INSTALL_DIR) $(1)/usr/libexec/luci-sso
 	$(INSTALL_BIN) ./files/usr/libexec/luci-sso/connection-test $(1)/usr/libexec/luci-sso/connection-test
+	$(INSTALL_BIN) ./files/usr/libexec/luci-sso/local-login-sync $(1)/usr/libexec/luci-sso/local-login-sync
 	$(INSTALL_DIR) $(1)/www/cgi-bin
 	$(INSTALL_BIN) ./files/www/cgi-bin/luci-sso $(1)/www/cgi-bin/luci-sso
 	$(INSTALL_DIR) $(1)/www/luci-static/resources
@@ -145,6 +148,14 @@ if [ "$${PKG_UPGRADE:-0}" != "1" ]; then
 	# A private delta directory, so the commits write only these changes,
 	# never changes to rpcd or luci-sso someone else staged in /tmp/.uci.
 	d=$$(mktemp -d)
+	# Restore local password login entries suspended by password_login=fallback:
+	# removing luci-sso must never leave the router without a local login.
+	LUCI_SSO_DELTA="$$d" ucode -e '
+import { cursor } from "uci";
+import { sync } from "luci_sso.local_login";
+let uci = cursor("/etc/config", getenv("LUCI_SSO_DELTA"));
+sync(uci, true, null);
+' 2>/dev/null || true
 	LUCI_SSO_DELTA="$$d" ucode -e '
 import { cursor } from "uci";
 import { demigrate } from "luci_sso.rpcd_login";

@@ -133,11 +133,15 @@ function do_request(uclient, uloop, fs, method, url, opts) {
  */
 export function create(uclient, uloop, fs, options) {
 	let timeout = (options && type(options.timeout) == "int" && options.timeout > 0) ? options.timeout : DEFAULT_TIMEOUT_MS;
+	function request_timeout(opts) {
+		return (opts && type(opts.timeout) == "int" && opts.timeout > 0) ? opts.timeout : timeout;
+	}
+
 	return {
 		get: function(url, opts) {
 			if (!encoding.is_https(url)) return Result.err(HTTPS_REQUIRED);
 			let res = do_request(uclient, uloop, fs, "GET", url, {
-				timeout: timeout,
+				timeout: request_timeout(opts),
 				headers: (opts && opts.headers) ? opts.headers : {}
 			});
 			if (!res.ok) return Result.err(HTTP_REQUEST_FAILED, res.error);
@@ -147,7 +151,7 @@ export function create(uclient, uloop, fs, options) {
 		post: function(url, opts) {
 			if (!encoding.is_https(url)) return Result.err(HTTPS_REQUIRED);
 			let res = do_request(uclient, uloop, fs, "POST", url, {
-				timeout: timeout,
+				timeout: request_timeout(opts),
 				headers: (opts && opts.headers) ? opts.headers : {},
 				post_data: (opts && opts.body) ? opts.body : null
 			});

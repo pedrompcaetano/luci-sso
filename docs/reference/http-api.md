@@ -64,6 +64,14 @@ The URL fragment (`#…`) never reaches the router, so it is not kept. LuCI rout
 | **Success response** | `200 application/json` — `{"enabled": true}` or `{"enabled": false}` |
 | **Error response** | `500` error page when `enabled` is `1` but the configuration is invalid (`CONFIG_ERROR`) |
 
+**With `?action=password_login`:** Applies the `password_login` policy and returns whether the local password login is currently allowed. With `fallback`, it probes the IdP's discovery document (uncached, 3-second timeout), suspends or restores the local `rpcd` login entries accordingly, and logs only when the state changes. With `always`, or when SSO is disabled or misconfigured, it restores any suspended entries and returns `true`. The login page calls it once per load; the periodic helper uses the same logic.
+
+| | |
+| :--- | :--- |
+| Rate-limited | Yes — per-minute budget only, not the login-start budget |
+| Requires configuration | No (SSO disabled or invalid allows the local login) |
+| **Success response** | `200 application/json` — `{"password_login": true}` or `{"password_login": false}` |
+
 ---
 
 ### `GET /callback` — Handle IdP redirect
@@ -249,7 +257,7 @@ The size limits apply to every request, including `?action=enabled`. The per-cli
 Rate limits are per client:
 
 - **Client identity.** A client is its source address as uhttpd reports it (`REMOTE_ADDR`): the full address for IPv4, the `/64` prefix for IPv6, and one shared bucket for an address that cannot be parsed.
-- **Budgets spent.** `GET /` spends both budgets; `/callback`, `/logout` and unknown paths spend only the per-minute one. `?action=enabled` is never limited.
+- **Budgets spent.** `GET /` spends both budgets; `/callback`, `/logout` and unknown paths spend only the per-minute one. `?action=enabled` is never limited; `?action=password_login` spends only the per-minute one.
 - **No global rate limit.** There is no router-wide request budget: uhttpd's cap on concurrent CGI processes bounds the total load. The size limits and the cap on logins in progress apply to every request.
 
 Requests that exceed the size limits return `431`. Requests that exceed a rate limit return `429` with a `Retry-After` header giving the seconds until that budget resets.

@@ -126,6 +126,19 @@ describe('components.http_client: successful requests', () => {
 				client.post(URL, { body: 'payload' }));
 		});
 	});
+
+	it('uses a per-request timeout when one is given, otherwise the client default', () => {
+		let timeouts = [];
+		let opts = { options: { timeout: 10000 }, on_timeout: (t) => { push(timeouts, t); } };
+		with_http_suite({ ...opts, status: 200, body: 'ok' }, (client) => {
+			client.get(URL, {});
+			client.get(URL, { timeout: 3000 });
+			client.post(URL, { timeout: 2000, body: 'x' });
+		});
+		/* with_http_suite defines on_timeout as uclient.set_timeout; it is
+		 * called once per request through do_request. */
+		assert.match([ 10000, 3000, 2000 ], timeouts);
+	});
 });
 
 // ─── error handling ───────────────────────────────────────────────────────────
