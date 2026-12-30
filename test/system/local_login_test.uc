@@ -5,8 +5,10 @@ import * as local_login from 'luci_sso.local_login';
 
 // System bucket: local_login.sync() on REAL UCI files in a scratch
 // configuration directory, so /etc/config/rpcd in the container is untouched.
-// The suspended entries must keep every option and come back byte-for-byte in
-// meaning, changed only in section type.
+// The suspended entries must keep every option and their order; the only
+// change is the section type. libuci materialises an anonymous section when
+// its type changes (giving it a generated name), so a restored anonymous entry
+// is a named login section with the same options.
 
 const DIR = "/tmp/luci-sso-local-login-test";
 
@@ -46,8 +48,20 @@ function sections() {
 	return out;
 }
 
-function section(name) {
-	return cursor().get_all("rpcd", name);
+function by_username(username) {
+	for (let s in sections())
+		if (s.username == username) return s;
+	return null;
+}
+
+function options(s) {
+	return {
+		type: s[".type"],
+		username: s.username,
+		password: s.password,
+		read: s.read,
+		write: s.write
+	};
 }
 
 function with_dir(fn) {
@@ -66,11 +80,11 @@ describe('system: local_login.sync — suspend and restore', () => {
 			assert.match({ ok: true, changed: 2 }, res);
 			assert.match([["info", "Suspended 2 local password login entries; password login is disabled while the identity provider is reachable"]], logs);
 
-			let root = section("root");
+			let root = by_username("root");
 			assert.match(contains({ ".type": "saved_login", username: "root", password: "$p$root", read: [ "*" ], write: [ "*" ] }), root);
-			let guest = section("guest");
+			let guest = by_username("guest");
 			assert.match(contains({ ".type": "saved_login", username: "guest", password: "$p$guest", read: [ "luci-base" ] }), guest);
-			assert.match("login", section("luci_sso_admin")[".type"], "the SSO role entry is untouched");
+			assert.match("login", cursor().get_all("rpcd", "luci_sso_admin")[".type"], "the SSO role entry is untouched");
 			assert.match(2, length(filter(sections(), (s) => s[".type"] == "login")), "only the SSO role entry is still a login");
 		});
 	});
@@ -84,7 +98,8 @@ describe('system: local_login.sync — suspend and restore', () => {
 			let res = local_login.sync(cursor(), true, (l, m) => push(logs, [ l, m ]));
 			assert.match({ ok: true, changed: 2 }, res);
 			assert.match([["info", "Restored 2 local password login entries; password login is allowed"]], logs);
-			assert.match(before, sections(), "same sections, options, order and collection types");
+			assert.match(map(before, options), map(sections(), options), "same sections, options, order and collection types");
+			assert.match("login", by_username("root")[".type"]);
 
 			let after = fs.readfile(`${DIR}/rpcd`);
 			let again = local_login.sync(cursor(), true, null);

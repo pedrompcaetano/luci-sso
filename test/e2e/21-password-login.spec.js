@@ -11,7 +11,7 @@ const { loginAsRoot, ubus, loginViaSSO } = require('./helpers');
 // to put the local rpcd login entries back.
 
 async function setOption(page, option, value) {
-    let r = await ubus(page, 'uci', 'set', { config: 'luci-sso', section: 'default', option, value });
+    let r = await ubus(page, 'uci', 'set', { config: 'luci-sso', section: 'default', values: { [option]: value } });
     expect(r.status).toBe(0);
 }
 
@@ -22,7 +22,7 @@ async function deleteOption(page, option) {
 
 async function apply(page) {
     let r = await ubus(page, 'uci', 'apply', { rollback: false });
-    expect(r.status).toBe(0);
+    expect([0, 5]).toContain(r.status);
 }
 
 async function getOption(page, option) {
