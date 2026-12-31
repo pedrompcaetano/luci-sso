@@ -15,6 +15,12 @@ test.describe('UI: Login Button Injection', () => {
         body: JSON.stringify({ enabled: true })
       });
     });
+    await page.route('**/cgi-bin/luci-sso?action=password_login', route => {
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ password_login: true })
+      });
+    });
   });
 
   test('Logic: Static Button Detection', async ({ page }) => {
@@ -115,6 +121,7 @@ test.describe('UI: Login Button Injection', () => {
     await page.addScriptTag({ path: scriptPath });
 
     // Verify only ONE button exists
+    await expect(page.locator('#luci-sso-login-btn')).toBeVisible();
     const count = await page.locator('#luci-sso-login-btn').count();
     expect(count).toBe(1);
   });
