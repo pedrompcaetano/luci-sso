@@ -54,7 +54,8 @@ describe('local_login: is_local_section', () => {
 
 describe('local_login: sync — suspend', () => {
 	it('changes only non-luci_sso_ login sections to saved_login and commits once', () => {
-		let { result, calls } = sync_with(SECTIONS, false);
+		let r = sync_with(SECTIONS, false);
+		let result = r.result, calls = r.calls;
 		assert.match({ ok: true, changed: 2 }, result);
 		let sets = map(calls.set, (c) => [ c[0], c[1], c[2] ]);
 		assert.match([
@@ -71,10 +72,11 @@ describe('local_login: sync — suspend', () => {
 	});
 
 	it('does nothing when there is no local login entry left', () => {
-		let { result, calls } = sync_with({
+		let r = sync_with({
 			luci_sso_admin: { ".type": "login", username: "sso:admin" },
 			root: { ".type": "saved_login", username: "root", password: "$p$root" }
 		}, false, []);
+		let result = r.result, calls = r.calls;
 		assert.match({ ok: true, changed: 0 }, result);
 		assert.match(0, length(calls.set || []));
 		assert.match(0, length(calls.commit || []));
@@ -83,19 +85,21 @@ describe('local_login: sync — suspend', () => {
 
 describe('local_login: sync — restore', () => {
 	it('changes saved_login sections back to login, leaving active logins and luci_sso_* alone', () => {
-		let { result, calls } = sync_with({
+		let r = sync_with({
 			root: { ".type": "saved_login", username: "root", password: "$p$root", read: [ "*" ], write: [ "*" ] },
 			luci_sso_admin: { ".type": "login", username: "sso:admin" }
 		}, true);
+		let result = r.result, calls = r.calls;
 		assert.match({ ok: true, changed: 1 }, result);
 		assert.match([[ "rpcd", "root", "login" ]], map(calls.set, (c) => [ c[0], c[1], c[2] ]));
 		assert.match(1, length(calls.commit));
 	});
 
 	it('does nothing when there is nothing to restore', () => {
-		let { result, calls } = sync_with({
+		let r = sync_with({
 			root: { ".type": "login", username: "root", password: "$p$root" }
 		}, true);
+		let result = r.result, calls = r.calls;
 		assert.match({ ok: true, changed: 0 }, result);
 		assert.match(0, length(calls.set || []));
 		assert.match(0, length(calls.commit || []));
